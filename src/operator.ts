@@ -2,8 +2,13 @@ import type { Logger } from "pino";
 import { join } from 'path'
 import { ZKOperator, ZKParams } from "./types";
 
-export function makeZKOperatorFromLocalFiles(logger?: Logger) {
-	return makeSnarkJsOperator(
+/**
+ * Make a ZK operator from the snarkjs dependency
+ * @param logger 
+ * @returns 
+ */
+export function makeSnarkJsZKOperator(logger?: Logger) {
+	return _makeSnarkJsZKOperator(
 		{
 			zkey: {
 				data: join(
@@ -20,20 +25,7 @@ export function makeZKOperatorFromLocalFiles(logger?: Logger) {
 	)
 }
 
-export function makeZKOperatorFromJson(logger?: Logger) {
-	const json = require('../resources/zk-params.json')
-	return makeSnarkJsOperator(
-		{
-			zkey: {
-				data: Buffer.from(json.zkey.data, 'base64')
-			},
-			circuitWasm: Buffer.from(json.wasm, 'base64')
-		},
-		logger
-	)
-}
-
-function makeSnarkJsOperator(
+function _makeSnarkJsZKOperator(
 	{ circuitWasm, zkey }: ZKParams,
 	logger?: Logger
 ): ZKOperator {

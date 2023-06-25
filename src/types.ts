@@ -1,21 +1,21 @@
-
-
 // the Array type used in the circuit
+// it's a Uint32Array, as all ChaCha20 operations
+// are done on 32-bit words
 export type UintArray = Uint32Array
 
 export type Proof = {
 	/** serialised SnarkJS proof */
 	proofJson: string
 	/**
-	 * the decrypted text that is
-	 * congruent with the redacted plaintext
+	 * the plaintext obtained as an output
+	 * of the ZK circuit
 	 */
-	decryptedRedactedCiphertext: UintArray
+	plaintext: UintArray
 }
 
 /**
- * either loaded in memory Uint8array or string,
- * to load from file
+ * provide Uint8array for file data loaded into memory
+ * or string, that is the path to load said file
  * */
 type ZKInput = Uint8Array | string
 
@@ -33,8 +33,11 @@ type ZKProofOutput = {
 }
 
 /**
- * the operator to use for proving and verifying a ZK proof
- * this is generic to allow for different implementations
+ * the operator to use for proving and verifying the groth16
+ * proof of the ChaCha20 circuit
+ * 
+ * this generic interface is allow
+ * for different implementations
  */
 export type ZKOperator = {
 	groth16FullProve<T>(input: T): Promise<ZKProofOutput>
@@ -55,17 +58,18 @@ export type Redaction = {
 }
 
 export type PrivateInput = {
-	/** AES-256-CTR key to decrypt ciphertext */
+	/** 256 bit ChaCha20 key to decrypt ciphertext */
 	key: Uint8Array
-	/** IV for the ciphertext decryption */
+	/** 192 bit IV for the ciphertext decryption */
 	iv: Uint8Array
-	/** counter to start decryption from */
+	/**
+	 * counter to start decryption from
+	 * @minimum 1
+	 * */
 	startCounter: number
 }
 
 export type PublicInput = {
 	/** the ciphertext to decrypt */
 	ciphertext: Uint8Array
-	/** the redacted plaintext */
-	redactedPlaintext: Uint8Array
 }

@@ -1,17 +1,4 @@
-import { createCipheriv } from "crypto"
-
-export function encryptData(plaintext: Uint8Array, key: Uint8Array, iv: Uint8Array) {
-	// chacha20 encrypt
-	const cipher = createCipheriv(
-		'chacha20-poly1305',
-		key,
-		iv,
-	)
-	return Buffer.concat([
-		cipher.update(plaintext),
-		cipher.final()
-	])
-}
+import { UintArray } from "./types"
 
 export function toUintArray(buf: Uint8Array | Buffer) {
 	buf = Buffer.isBuffer(buf) ? buf : Buffer.from(buf)
@@ -26,4 +13,15 @@ export function makeUintArray(init: number | number[]) {
 	return typeof init === 'number'
 		? new Uint32Array(init)
 		: Uint32Array.from(init)
+}
+
+/**
+ * Convert a UintArray (uint32array) to a Uint8Array
+ */
+export function toUint8Array(buf: UintArray) {
+	const arr = Buffer.alloc(buf.length * 4)
+	for(let i = 0;i < buf.length;i++) {
+		arr.writeUInt32LE(buf[i], i * 4)
+	}
+	return arr
 }
