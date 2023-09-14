@@ -24,7 +24,7 @@ template Add32BitsUnsafe() {
 	signal tmp;
 
 	// check if 32nd bit is 1
-	tmp <-- (a + b) >= (0xFFFFFFFF + 1) ? 1 : 0;
+	tmp <-- (a + b) >= (0xFFFFFFFF + 1) ? 0 : 1;
 	tmp * (tmp - 1) === 0;
 
 	// if a and b are greater than 32 bit int max
@@ -40,7 +40,7 @@ template Add32BitsUnsafe() {
 	// hence condition below will fail
 	// if tmp is maliciously = 0 and (a + b) > 2**32 then
 	// (a+b) - out = 2**32, but tmp * (0xFFFFFFFF + 1) = 0
-	(a + b) - out === tmp * (0xFFFFFFFF + 1);
+	((a + b) - out) === tmp * (0xFFFFFFFF + 1);
 }
 
 /**
