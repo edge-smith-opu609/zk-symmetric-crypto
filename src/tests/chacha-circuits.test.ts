@@ -1,8 +1,7 @@
-import { wasm as WasmTester } from 'circom_tester'
-import { join } from 'path'
 import { toUintArray, uintArrayToBits } from '../utils'
+import { loadCircuit } from './utils'
 
-describe('Circuits Tests', () => {
+describe('ChaCha Circuits Tests', () => {
 
 	it('should add two 32bit numbers', async() => {
 		const circuit = await loadCircuit('add32bits')
@@ -280,10 +279,6 @@ describe('Circuits Tests', () => {
 
 		return x
     }
-
-	function loadCircuit(name: string) {
-		return WasmTester(join(__dirname, `../../circuits/tests/${name}.circom`))
-	}
 
 	function rotateLeft32bits(a: number, b: number) {
 		const bits = numToBitsNumerical(a)
