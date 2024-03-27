@@ -5,10 +5,12 @@ include "aes_emulation_tables.circom";
 include "aes_emulation.circom";
 include "helper_functions.circom";
 
-template AES256Encrypt()
+template AESEncrypt(ROUNDS)
 {
+    // (rounds + 1) * word_size * bytes_in_word * bits_in_byte
+    var keySize = (ROUNDS + 1) * 4 * 4 * 8;
     signal input in[128];
-    signal input ks[1920];
+    signal input ks[keySize];
     signal output out[128];
 
     var ks_index = 0;
@@ -32,12 +34,12 @@ template AES256Encrypt()
     
     ks_index += 4;
 
-    component xor_2[13][4][3][32];
-    component bits2num_1[13][4][4];
-    component num2bits_1[13][4][4];
-    component xor_3[13][4][32];
+    component xor_2[ROUNDS - 1][4][3][32];
+    component bits2num_1[ROUNDS - 1][4][4];
+    component num2bits_1[ROUNDS - 1][4][4];
+    component xor_3[ROUNDS - 1][4][32];
 
-    for(i=0; i<13; i++)
+    for(i=0; i<ROUNDS-1; i++)
     {
         for(j=0; j<4; j++)
         {
