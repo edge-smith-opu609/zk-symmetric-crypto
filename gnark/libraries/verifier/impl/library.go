@@ -9,14 +9,37 @@ import (
 
 	"github.com/consensys/gnark-crypto/ecc"
 	"github.com/consensys/gnark/backend/groth16"
-	"github.com/rs/zerolog"
-	"github.com/rs/zerolog/log"
+	"github.com/consensys/gnark/logger"
 )
 
 type InputVerifyParams struct {
 	Cipher        string  `json:"cipher"`
 	Proof         []uint8 `json:"proof"`
 	PublicSignals []uint8 `json:"publicSignals"`
+}
+
+type TOPRFResponse struct {
+	Index     uint8   `json:"index"`
+	PublicKey []byte  `json:"publicKey"`
+	Evaluated []uint8 `json:"evaluated"`
+	C         []byte  `json:"c"`
+	R         []byte  `json:"r"`
+}
+
+type TOPRFParams struct {
+	Pos             uint32           `json:"pos"`
+	Len             uint32           `json:"len"`
+	Mask            []uint8          `json:"mask"`
+	DomainSeparator []uint8          `json:"domainSeparator"`
+	Output          []uint8          `json:"output"`
+	Responses       []*TOPRFResponse `json:"responses"`
+}
+
+type InputChachaTOPRFParams struct {
+	Nonce   []uint8      `json:"nonce"`
+	Counter uint32       `json:"counter"`
+	Input   []uint8      `json:"input"` // usually it's redacted ciphertext
+	TOPRF   *TOPRFParams `json:"toprf"`
 }
 
 var verifiers = make(map[string]Verifier)
@@ -30,8 +53,11 @@ var vkAES128Embedded []byte
 //go:embed generated/vk.aes256
 var vkAES256Embedded []byte
 
+//go:embed generated/vk.chacha20_oprf
+var vkChachaOPRFEmbedded []byte
+
 func init() {
-	zerolog.SetGlobalLevel(zerolog.Disabled)
+	logger.Disable()
 
 	vk := groth16.NewVerifyingKey(ecc.BN254)
 	_, err := vk.ReadFrom(bytes.NewBuffer(vkChachaEmbedded))
@@ -57,6 +83,13 @@ func init() {
 
 	verifiers["aes-256-ctr"] = &AESVerifier{vk: vk}
 
+	vk = groth16.NewVerifyingKey(ecc.BN254)
+	_, err = vk.ReadFrom(bytes.NewBuffer(vkChachaOPRFEmbedded))
+	if err != nil {
+		panic(err)
+	}
+
+	verifiers["chacha20-toprf"] = &ChachaOPRFVerifier{vk: vk}
 }
 
 func Verify(params []byte) (res bool) {
@@ -71,7 +104,7 @@ func Verify(params []byte) (res bool) {
 	var inputParams *InputVerifyParams
 	err := json.Unmarshal(params, &inputParams)
 	if err != nil {
-		log.Err(err)
+		fmt.Println(err)
 		return false
 	}
 
