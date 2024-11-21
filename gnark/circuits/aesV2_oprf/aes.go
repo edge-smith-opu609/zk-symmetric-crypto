@@ -1,21 +1,46 @@
-package aes_v2
+package aes_v2_oprf
 
 import (
-	"errors"
+	"gnark-symmetric-crypto/circuits/toprf"
+	"math/big"
 
 	"github.com/consensys/gnark/frontend"
+	"github.com/consensys/gnark/std/algebra/native/twistededwards"
 	"github.com/consensys/gnark/std/lookup/logderivlookup"
+	"github.com/consensys/gnark/std/math/cmp"
 )
 
-const BLOCKS = 4
+const BLOCKS = 5
 const NB = 4
+const BytesPerElement = 31
+
+type TOPRFData struct {
+	DomainSeparator frontend.Variable `gnark:",public"`
+	Mask            frontend.Variable
+
+	EvaluatedElements [toprf.Threshold]twistededwards.Point `gnark:",public"` // responses per each node
+	Coefficients      [toprf.Threshold]frontend.Variable    `gnark:",public"` // coeffs for reconstructing element
+
+	// Proofs of DLEQ per node
+	PublicKeys [toprf.Threshold]twistededwards.Point `gnark:",public"`
+	C          [toprf.Threshold]frontend.Variable    `gnark:",public"`
+	R          [toprf.Threshold]frontend.Variable    `gnark:",public"`
+
+	Output frontend.Variable `gnark:",public"`
+}
 
 type AESWrapper struct {
 	Key     []frontend.Variable
-	Nonce   [12]frontend.Variable          `gnark:",public"`
-	Counter frontend.Variable              `gnark:",public"`
-	In      [BLOCKS * 16]frontend.Variable `gnark:",public"`
-	Out     [BLOCKS * 16]frontend.Variable `gnark:",public"`
+	Nonce   [12]frontend.Variable              `gnark:",public"`
+	Counter frontend.Variable                  `gnark:",public"`
+	In      [BLOCKS * 16]frontend.Variable     `gnark:",public"`
+	Out     [BLOCKS * 16]frontend.Variable     // plaintext
+	Bitmask [BLOCKS * 16 * 8]frontend.Variable `gnark:",public"` // bit mask for bytes being hashed
+
+	// Length of "secret data" elements to be hashed. In bytes
+	Len frontend.Variable `gnark:",public"`
+
+	TOPRF TOPRFData
 }
 
 type AESGadget struct {
@@ -47,16 +72,11 @@ func NewAESGadget(api frontend.API, keySize int) AESGadget {
 	return AESGadget{api: api, sbox: sbox, RCon: RCon, t0: t0, t1: t1, t2: t2, t3: t3, keySize: keySize}
 }
 
-func (aes *AESWrapper) Define(api frontend.API, keySize int) error {
-
-	if keySize != 16 && keySize != 32 {
-		return errors.New("key size must be 16 or 32")
-	}
-
+func (aes *AESWrapper) Define(api frontend.API) error {
 	counter := aes.Counter
 	var counterBlock [16]frontend.Variable
 
-	gAes := NewAESGadget(api, keySize)
+	gAes := NewAESGadget(api, len(aes.Key))
 
 	for i := 0; i < 12; i++ {
 		counterBlock[i] = aes.Nonce[i]
@@ -73,7 +93,7 @@ func (aes *AESWrapper) Define(api frontend.API, keySize int) error {
 	}
 	api.AssertIsEqual(counter, api.Add(aes.Counter, BLOCKS))
 
-	return nil
+	return aes.TOPRFVerify(api)
 }
 
 // aes128 encrypt function
@@ -230,7 +250,7 @@ func (aes *AESGadget) ExpandKey(key []frontend.Variable) []frontend.Variable {
 		}
 
 		if rounds == 14 && i%keySize == 16 {
-			// sub words
+			// subwords
 			tt := aes.Subws(aes.sbox, t0, t1, t2, t3)
 			t0, t1, t2, t3 = tt[0], tt[1], tt[2], tt[3]
 
@@ -245,4 +265,62 @@ func (aes *AESGadget) ExpandKey(key []frontend.Variable) []frontend.Variable {
 	}
 
 	return expand
+}
+
+func (circuit *AESWrapper) TOPRFVerify(api frontend.API) error {
+	outBits := make([]frontend.Variable, len(circuit.Out)*8)
+
+	// flatten result bits array
+	for i := 0; i < len(circuit.Out); i++ {
+		bits := api.ToBinary(circuit.Out[i], 8)
+		for j := 0; j < 8; j++ {
+			outBits[i*8+j] = bits[j]
+		}
+	}
+
+	pow1 := frontend.Variable(1)
+	pow2 := frontend.Variable(0)
+	res1 := frontend.Variable(0)
+	res2 := frontend.Variable(0)
+	totalBits := frontend.Variable(0)
+
+	for i := 0; i < len(outBits); i++ {
+		bitIndex := i
+		bitIsSet := circuit.Bitmask[bitIndex]
+		bit := api.Select(bitIsSet, outBits[bitIndex], 0)
+
+		res1 = api.Add(res1, api.Mul(bit, pow1))
+		res2 = api.Add(res2, api.Mul(bit, pow2))
+
+		n := api.Add(bitIsSet, 1) // do we need to multiply power by 2?
+		pow2 = api.Mul(pow2, n)
+		pow1 = api.Mul(pow1, n)
+
+		totalBits = api.Add(totalBits, bitIsSet)
+
+		r1Done := api.IsZero(api.Sub(totalBits, BytesPerElement*8)) // are we done with 1st number?
+		pow1 = api.Mul(pow1, api.Sub(1, r1Done))                    // set pow1 to zero if yes
+		pow2 = api.Add(pow2, r1Done)                                // set pow2 to 1 to start increasing
+
+	}
+
+	api.AssertIsDifferent(circuit.Len, 0) // Len != 0
+
+	comparator := cmp.NewBoundedComparator(api, big.NewInt(512), false) // max diff is 512-496
+	comparator.AssertIsLessEq(totalBits, BytesPerElement*8*2)           // check that number of processed bits <= 62 bytes
+	api.AssertIsEqual(totalBits, api.Mul(circuit.Len, 8))               // and that it corresponds to Len
+
+	// check that TOPRF output was created from secret data by a server with a specific public key
+	oprfData := &toprf.TOPRFParams{
+		SecretData:      [2]frontend.Variable{res1, res2},
+		DomainSeparator: circuit.TOPRF.DomainSeparator,
+		Mask:            circuit.TOPRF.Mask,
+		Responses:       circuit.TOPRF.EvaluatedElements,
+		Coefficients:    circuit.TOPRF.Coefficients,
+		Output:          circuit.TOPRF.Output,
+		SharePublicKeys: circuit.TOPRF.PublicKeys,
+		C:               circuit.TOPRF.C,
+		R:               circuit.TOPRF.R,
+	}
+	return toprf.VerifyTOPRF(api, oprfData)
 }
